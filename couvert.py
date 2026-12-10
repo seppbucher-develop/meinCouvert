@@ -19,7 +19,7 @@ FALTMODELL (aus Anleitung + Fotos des gefalteten Couverts)
   Teil des Bildes, der im gefalteten Zustand dort liegt (ohne Versatz).
 
 Bilder: images/A.png ... F.png (jpg geht auch), sonst Dummybild.
-Aufruf: python3 couvert.py [--dpi 150] [--debug] [--no-creases]
+Aufruf: python3 couvert.py [--dpi 150] [--debug] [--no-creases] [--blank]
 """
 import os, sys, math
 import numpy as np
@@ -150,6 +150,8 @@ def layer_image(letter, s):
         if os.path.exists(p):
             from PIL import ImageOps
             return np.asarray(ImageOps.fit(Image.open(p).convert("RGB"), (w, h)))
+    if "--blank" in sys.argv:
+        return np.full((h, w, 3), 255, np.uint8)
     im = Image.new("RGB", (w, h), DUMMY_COL[letter]); d = ImageDraw.Draw(im)
     st = 10 * s                      # Gitter alle 10 mm
     k = 0
