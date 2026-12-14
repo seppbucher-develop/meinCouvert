@@ -142,6 +142,8 @@ def font(sz):
     f = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
     return ImageFont.truetype(f, sz) if os.path.exists(f) else ImageFont.load_default()
 
+FIT = {"E": "width"}   # "width": Bild füllt die Breite, oben/unten weiss; sonst: Fläche füllen
+
 def layer_image(letter, s):
     u0, v0, u1, v1 = CANVAS[letter]
     w, h = max(8, round((u1 - u0) * s)), max(8, round((v1 - v0) * s))
@@ -149,7 +151,14 @@ def layer_image(letter, s):
         p = os.path.join(IMG_DIR, letter + ext)
         if os.path.exists(p):
             from PIL import ImageOps
-            return np.asarray(ImageOps.fit(Image.open(p).convert("RGB"), (w, h)))
+            src = Image.open(p).convert("RGB")
+            if FIT.get(letter) == "width":
+                nh = round(src.height * w / src.width)
+                src = src.resize((w, nh), Image.LANCZOS)
+                out = Image.new("RGB", (w, h), "white")
+                out.paste(src, (0, (h - nh) // 2))
+                return np.asarray(out)
+            return np.asarray(ImageOps.fit(src, (w, h)))
     if "--blank" in sys.argv:
         return np.full((h, w, 3), 255, np.uint8)
     im = Image.new("RGB", (w, h), DUMMY_COL[letter]); d = ImageDraw.Draw(im)
