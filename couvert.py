@@ -103,7 +103,7 @@ V3 = M([[-1, 0, a], [0, 1, b], [0, 0, 1]])        # Rückansicht flach: (a-x, b+
 
 PIECES = {   # name: (Ebene, Seite, Polygon im Blattsystem der jeweiligen Seite, Matrix flat->Ansicht)
     "A":  ("A", "f", A_poly, V1),
-    "C":  ("C", "f", C_poly, V2),
+    "C":  ("B", "f", C_poly, V2),   # C zeigt das B-Bild (wie B1/B2)
     "B2": ("B", "f", Chalf, V2, C_poly),      # untere Hälfte minus C
     "B1": ("B", "f", B1_poly, V2flap),
     "D":  ("D", "f", D_poly, compose(refl_y(yD), V3)),
