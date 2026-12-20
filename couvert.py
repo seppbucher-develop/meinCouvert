@@ -142,6 +142,7 @@ def font(sz):
     f = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
     return ImageFont.truetype(f, sz) if os.path.exists(f) else ImageFont.load_default()
 
+SLIT_R = 2.0           # Radius der Schlitz-Kreise in mm
 FIT = {"E": "width"}   # "width": Bild füllt die Breite, oben/unten weiss; sonst: Fläche füllen
 
 def layer_image(letter, s):
@@ -238,6 +239,12 @@ def main():
             d = ImageDraw.Draw(pg)
             for p, q in creases(back):
                 d.line([(p[0] * s, p[1] * s), (q[0] * s, q[1] * s)], fill=(90, 90, 90), width=1)
+    # Einsteckschlitz fuer die Klappenspitze D: Kreise an beiden Enden der geraden
+    # Kante des C-Trapezes (Kante zu B2); Schnitt zwischen den Kreisen.
+    d = ImageDraw.Draw(pf)
+    for ex, ey in (C_poly[4], C_poly[0]):
+        for r, wd, col in ((SLIT_R + 0.35, 0.9, (255, 255, 255)), (SLIT_R, 0.35, (0, 0, 0))):
+            d.ellipse([(ex - r) * s, (ey - r) * s, (ex + r) * s, (ey + r) * s], outline=col, width=max(1, round(wd * s)))
     if "--debug" in sys.argv:
         d = ImageDraw.Draw(pf)
         for n, v in front:
