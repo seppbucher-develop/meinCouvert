@@ -1,0 +1,31 @@
+name: Version erhöhen
+on:
+  push:
+    branches: [master]
+    paths-ignore: ['docs/version.json']
+permissions:
+  contents: write
+jobs:
+  bump:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch-Version +1
+        run: |
+          python3 - <<'PY'
+          import json
+          p="docs/version.json"
+          d=json.load(open(p))
+          a,b,c=map(int,d["version"].split("."))
+          d["version"]=f"{a}.{b}.{c+1}"
+          json.dump(d,open(p,"w")); open(p,"a").write("\n")
+          print(d["version"])
+          PY
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/version.json
+          git commit -m "chore: Version erhöhen"
+          git push
