@@ -42,7 +42,7 @@ dialog::backdrop{background:#0006}
 </style>
 </head>
 <body>
-<header><h1>Couvert-Generator – A4 → Briefumschlag</h1></header>
+<header><h1>Couvert-Generator – A4 → Briefumschlag</h1><div id="ver" style="font-size:.75rem;opacity:.7;margin-top:2px"></div></header>
 <main>
 <div class="prev">
   <figure><canvas id="pv0"></canvas><figcaption>Seite 1 – Vorderseite</figcaption></figure>
@@ -255,6 +255,7 @@ document.getElementById("btnPdf").onclick=async()=>{
   catch(e){msg.textContent="Fehler: "+e.message}
   bt.disabled=false};
 pdfjsLib.GlobalWorkerOptions.workerSrc="lib/pdf.worker.min.js";
+fetch("version.json",{cache:"no-store"}).then(r=>r.json()).then(v=>{document.getElementById("ver").textContent="Version "+v.version}).catch(()=>{});
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
 summarize();preview();
 </script>
