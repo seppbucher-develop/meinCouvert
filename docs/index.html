@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Couvert-Generator</title>
+<title>Couvert aus A4</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -14,7 +14,19 @@
 *{box-sizing:border-box}
 body{font-family:system-ui,sans-serif;margin:0;background:#f2f2f2;color:#222}
 header{background:#234;color:#fff;padding:12px 16px}
+header{display:flex;align-items:center;gap:10px}
+header .hd{flex:1;min-width:0}
 header h1{margin:0;font-size:1.15rem}
+#btnHelp{width:34px;height:34px;border-radius:50%;border:2px solid #fff;background:transparent;color:#fff;font:700 1.15rem system-ui,sans-serif;cursor:pointer;flex:none}
+#helpDlg{width:min(680px,96vw)}
+#helpDlg .db{max-height:76vh;line-height:1.45;font-size:.95rem}
+#helpDlg h3{margin:18px 0 6px;font-size:1.02rem;color:#234}
+#helpDlg ol{padding-left:22px;margin:6px 0}
+#helpDlg li{margin:0 0 10px}
+#helpDlg .note{background:#fff7d6;border-left:4px solid #e0b000;padding:6px 10px;margin:8px 0;border-radius:4px}
+#helpDlg svg{width:100%;height:auto;background:#fff;border:1px solid #ccc;border-radius:6px;display:block;margin:8px 0}
+#helpDlg .lg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.82rem;margin:4px 0 8px}
+#helpDlg .lg i{display:inline-block;width:22px;height:0;border-top:3px solid;vertical-align:middle;margin-right:4px}
 main{padding:12px;max-width:900px;margin:0 auto}
 .prev{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .prev figure{margin:0;flex:1 1 280px;max-width:380px;text-align:center;font-size:.85rem}
@@ -42,7 +54,7 @@ dialog::backdrop{background:#0006}
 </style>
 </head>
 <body>
-<header><h1>Couvert-Generator – A4 → Briefumschlag</h1><div id="ver" style="font-size:.75rem;opacity:.7;margin-top:2px"></div></header>
+<header><div class="hd"><h1>Couvert aus A4</h1><div id="ver" style="font-size:.75rem;opacity:.7;margin-top:2px"></div></div><button id="btnHelp" title="Hilfe / Faltanleitung" aria-label="Hilfe">?</button></header>
 <main>
 <div class="prev">
   <figure><canvas id="pv0"></canvas><figcaption>Seite 1 – Vorderseite</figcaption></figure>
@@ -61,6 +73,13 @@ dialog::backdrop{background:#0006}
   <div class="dh" id="dlgTitle"></div>
   <div class="db" id="dlgBody"></div>
   <div class="df"><button class="sec" id="dlgCancel">Abbrechen</button><button class="primary" id="dlgOk">Übernehmen</button></div>
+</dialog>
+
+
+<dialog id="helpDlg">
+  <div class="dh">Hilfe – Couvert aus A4 falten</div>
+  <div class="db" id="helpBody"></div>
+  <div class="df"><button class="primary" id="helpClose">Schließen</button></div>
 </dialog>
 
 <script src="lib/jspdf.umd.min.js"></script>
@@ -241,6 +260,108 @@ function renderDlg(){
     fp.onchange=load;const pn=pane.querySelector('[data-k="page"]');if(pn)pn.addEventListener("change",load)}
 }
 document.getElementById("oSlit").onchange=document.getElementById("oCrease").onchange=preview;
+
+
+/* ================= Hilfe / Faltanleitung ================= */
+function foldSvg(){
+  const S=2.2,pad=14,w=W*S+2*pad,h=H*S+2*pad,X=x=>pad+x*S,Y=y=>pad+y*S;
+  const line=(p,q,col,dash,wd)=>`<line x1="${X(p[0])}" y1="${Y(p[1])}" x2="${X(q[0])}" y2="${Y(q[1])}" stroke="${col}" stroke-width="${wd||2.4}" ${dash?`stroke-dasharray="${dash}"`:""} stroke-linecap="round"/>`;
+  const poly=(pts,fill)=>`<polygon points="${pts.map(p=>X(p[0])+","+Y(p[1])).join(" ")}" fill="${fill}" stroke="none"/>`;
+  const lab=(p,t,col,dx,dy)=>`<g><circle cx="${X(p[0])+(dx||0)}" cy="${Y(p[1])+(dy||0)}" r="11" fill="${col}"/><text x="${X(p[0])+(dx||0)}" y="${Y(p[1])+(dy||0)+4.5}" text-anchor="middle" font-size="13" font-weight="700" fill="#fff" font-family="system-ui,sans-serif">${t}</text></g>`;
+  const txt=(p,t,sz,col)=>`<text x="${X(p[0])}" y="${Y(p[1])}" text-anchor="middle" font-size="${sz||13}" fill="${col||"#234"}" font-family="system-ui,sans-serif" font-weight="600">${t}</text>`;
+  const c1a=fromFlat(-a-60,0),c1b=fromFlat(a+60,0);
+  const cl=(p,q)=>{ // Linie auf das Blatt [0,W]x[0,H] zuschneiden
+    let t0=0,t1=1;const dx=q[0]-p[0],dy=q[1]-p[1];
+    for(const [pp,qq] of [[-dx,p[0]],[dx,W-p[0]],[-dy,p[1]],[dy,H-p[1]]]){
+      if(Math.abs(pp)<1e-9){if(qq<0)return null;continue}
+      const r=qq/pp;if(pp<0){if(r>t1)return null;if(r>t0)t0=r}else{if(r<t0)return null;if(r<t1)t1=r}}
+    return [[p[0]+t0*dx,p[1]+t0*dy],[p[0]+t1*dx,p[1]+t1*dy]]};
+  const c1=cl(c1a,c1b);
+  let g=`<svg viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Faltplan">`;
+  g+=`<rect x="${X(0)}" y="${Y(0)}" width="${W*S}" height="${H*S}" fill="#fafafa" stroke="#333" stroke-width="1.5"/>`;
+  g+=poly(R0,"#d6efe0");
+  g+=poly(B1_poly,"#ffe6b3");g+=poly(D_poly,"#ffc4c4");
+  g+=poly(E1,"#dbe6f7");g+=poly(E2,"#dbe6f7");g+=poly(E3,"#dbe6f7");g+=poly(E5,"#dbe6f7");
+  // Linien
+  g+=line(P_e2_top,LLp,"#2a62c9","7 4");               // 1
+  g+=line(LLp,P_e3_bot,"#2a62c9","7 4");               // 2
+  g+=line(RRp,P_e4_bot,"#2a62c9","7 4");               // 3
+  g+=line(c1[0],c1[1],"#c0392b","2 5",3);              // 4 (Mittelfalz)
+  g+=line(D_t,D_l,"#d02b2b","7 4");                    // 5 Spitze
+  g+=line(P_e1_top,RRp,"#d98a00","7 4");               // 6 Klappe
+  // Schlitz
+  g+=line(C_poly[4],C_poly[0],"#000","",3);
+  for(const e of [C_poly[4],C_poly[0]])g+=`<circle cx="${X(e[0])}" cy="${Y(e[1])}" r="5" fill="#fff" stroke="#000" stroke-width="1.5"/>`;
+  // Beschriftungen
+  g+=txt(fromFlat(0,-b*.45),"A",20,"#1a6b3a")+txt([w/2/S-pad/S+4,40],"",1);
+  g+=txt([14,17],"D",14,"#a02020");
+  g+=txt([100,22],"Klappe",13,"#8a5a00");
+  g+=txt([168,45],"Streifen",13,"#2a4a8a");
+  g+=txt([173,252],"Streifen",13,"#2a4a8a");
+  g+=txt([22,268],"Streifen",13,"#2a4a8a");
+  g+=txt([22,196],"Streifen",13,"#2a4a8a");
+  g+=txt(fromFlat(-30,b*.6),"C",20,"#1a6b3a");
+  g+=lab([(P_e2_top[0]+LLp[0])/2,(P_e2_top[1]+LLp[1])/2],"1","#2a62c9",0,0);
+  g+=lab([(LLp[0]+P_e3_bot[0])/2,(LLp[1]+P_e3_bot[1])/2],"2","#2a62c9",0,0);
+  g+=lab([(RRp[0]+P_e4_bot[0])/2,(RRp[1]+P_e4_bot[1])/2],"3","#2a62c9",0,0);
+  g+=lab([c1[1][0]-22,c1[1][1]+10],"4","#c0392b",0,0);
+  g+=lab([(D_t[0]+D_l[0])/2,(D_t[1]+D_l[1])/2],"5","#d02b2b",-2,-2);
+  g+=lab([(P_e1_top[0]+RRp[0])/2-10,(P_e1_top[1]+RRp[1])/2+8],"6","#d98a00",0,0);
+  g+=`</svg>`;return g}
+
+function helpHtml(){
+  const f1=v=>v.toFixed(0),f0=v=>(Math.round(v*10)/10).toString().replace(".",",");
+  const L=LLp,Rr=RRp;
+  const y4r=(()=>{const c=fromFlat(a+60,0);const c0=fromFlat(-a-60,0);const t=(W-c0[0])/(c[0]-c0[0]);return c0[1]+t*(c[1]-c0[1])})();
+  const y4l=(()=>{const c=fromFlat(a+60,0);const c0=fromFlat(-a-60,0);const t=(0-c0[0])/(c[0]-c0[0]);return c0[1]+t*(c[1]-c0[1])})();
+  const slit=Math.hypot(C_poly[0][0]-C_poly[4][0],C_poly[0][1]-C_poly[4][1]);
+  return `
+  <p>Aus einem A4-Blatt entsteht ein fertiger Briefumschlag (ca. ${f1(2*a/10)}&nbsp;×&nbsp;${f1(b/10)}&nbsp;cm) – ohne Kleber, ohne Schneiden (ausser einem kleinen Schlitz). Die App druckt auf <b>Seite&nbsp;1</b> (Vorderseite) und <b>Seite&nbsp;2</b> (Rückseite) alle Bilder so, dass sie nach dem Falten zusammenpassen.</p>
+
+  <h3>1. Drucken</h3>
+  <ol>
+    <li>Auf «PDF erstellen» tippen, Bilder/Texte vorher je Ebene (A, B, E, F) wählen.</li>
+    <li>A4, <b>Hochformat</b>, <b>100&nbsp;%</b> (nicht «Anpassen»), <b>randlos</b> bzw. ohne Skalierung.</li>
+    <li><b>Duplex</b>: Wenden an der <b>langen Kante</b>. Ohne Duplex-Drucker: Seite&nbsp;1 drucken, Blatt umdrehen (obere Kante bleibt oben) und Seite&nbsp;2 auf die Rückseite drucken.</li>
+    <li>Tipp: «Faltlinien einzeichnen» aktivieren – dann sind alle Falze als feine graue Linien vorgedruckt. Mit «Schlitz-Kreise» sind die Enden des Schlitzes markiert.</li>
+  </ol>
+
+  <h3>2. Faltplan</h3>
+  <p>Ansicht auf <b>Seite&nbsp;1</b> (Bildseite), Blatt im Hochformat, obere Kante oben:</p>
+  ${foldSvg()}
+  <div class="lg"><span><i style="border-color:#2a62c9;border-top-style:dashed"></i>Falz 1–3 (Ecken nach hinten)</span><span><i style="border-color:#c0392b;border-top-style:dotted"></i>Falz 4 (Mittelfalz)</span><span><i style="border-color:#d02b2b;border-top-style:dashed"></i>Falz 5 (Spitze)</span><span><i style="border-color:#d98a00;border-top-style:dashed"></i>Falz 6 (Klappe)</span><span><i style="border-color:#000"></i>Schlitz</span></div>
+  <div class="note"><b>Alle Falze sind «Bergfalten»:</b> Das Papier wird vom Betrachter weg nach <b>hinten</b> gefaltet, die bedruckte Seite&nbsp;1 bleibt vorne. Jeden Falz zuerst scharf anfalzen (Fingernagel/Lineal), dann erst weiterfalten.</div>
+
+  <h3>3. Vorbereitung: Schlitz schneiden</h3>
+  <ol>
+    <li>Auf Seite&nbsp;1 sind (mit Option «Schlitz-Kreise») zwei kleine Kreise gedruckt, im Faltplan als schwarze Linie markiert: einer bei ca. ${f1(C_poly[0][0]/10)}&nbsp;cm von links / ${f0(C_poly[0][1]/10)}&nbsp;cm von oben, der andere bei ca. ${f1(C_poly[4][0]/10)}&nbsp;cm von links / ${f0(C_poly[4][1]/10)}&nbsp;cm von oben.</li>
+    <li>Mit Cutter und Lineal eine <b>gerade Linie von Kreis zu Kreis</b> (ca. ${f1(slit/10)}&nbsp;cm) schneiden. Dort wird später die Klappenspitze eingesteckt.</li>
+  </ol>
+
+  <h3>4. Falten – Schritt für Schritt</h3>
+  <ol>
+    <li><b>Rechte obere Ecke (Falz&nbsp;1):</b> Die Ecke oben rechts nach hinten falten. Falz von einem Punkt am oberen Rand, <b>${f0(P_e2_top[0]/10)}&nbsp;cm von der linken oberen Ecke</b>, zu einem Punkt am rechten Rand, <b>${f0(L[1]/10)}&nbsp;cm von oben</b>.</li>
+    <li><b>Rechte untere Ecke (Falz&nbsp;2):</b> Die Ecke unten rechts nach hinten falten. Falz vom <b>gleichen Punkt am rechten Rand</b> (${f0(L[1]/10)}&nbsp;cm von oben) zum unteren Rand, <b>${f0(P_e3_bot[0]/10)}&nbsp;cm von der linken unteren Ecke</b>. Rechts entsteht so eine Spitze.</li>
+    <li><b>Linke untere Ecke (Falz&nbsp;3):</b> Die Ecke unten links nach hinten falten. Falz vom linken Rand, <b>${f0(Rr[1]/10)}&nbsp;cm von oben</b>, zum unteren Rand, <b>${f0(P_e4_bot[0]/10)}&nbsp;cm von der linken unteren Ecke</b>. Links entsteht ebenfalls eine Spitze; die beiden Spitzen liegen auf einer Linie senkrecht zur Blattdiagonale.</li>
+    <li><b>Mittelfalz (Falz&nbsp;4):</b> Nun das Blatt <b>quer</b> in der Mitte falten: Falz vom linken Rand (${f0(y4l/10)}&nbsp;cm von oben) zum rechten Rand (${f0(y4r/10)}&nbsp;cm von oben). Die <b>untere Hälfte</b> klappt nach hinten, sodass Bild&nbsp;A vorne und die Fläche C hinten liegt. Es entsteht eine Tasche, offen an der oberen Kante.</li>
+    <li><b>Spitze umschlagen (Falz&nbsp;5):</b> Die oberste Ecke der Klappe (links oben, Bild&nbsp;D) entlang der Linie von <b>${f0(D_t[0]/10)}&nbsp;cm</b> am oberen Rand zu <b>${f0(D_l[1]/10)}&nbsp;cm</b> am linken Rand nach hinten umschlagen.</li>
+    <li><b>Klappe schliessen (Falz&nbsp;6):</b> Die Klappe entlang der oberen Kante der Tasche (Linie vom linken Rand, ${f0(Rr[1]/10)}&nbsp;cm von oben, bis zum oberen Rand bei ${f0(P_e1_top[0]/10)}&nbsp;cm) <b>nach hinten über die Öffnung</b> falten. Sie liegt nun auf Seite&nbsp;2 über der Fläche C.</li>
+    <li><b>Spitze einstecken:</b> Die umgeschlagene Spitze durch den <b>Schlitz</b> in die Tasche schieben. Fertig – das Couvert hält ohne Kleber.</li>
+  </ol>
+
+  <h3>5. Kontrolle</h3>
+  <ul>
+    <li>Vorne siehst du Bild <b>A</b>, hinten Bild <b>B</b> (Klappe) und <b>C</b>.</li>
+    <li>Öffnest du die Klappe, siehst du innen Bild <b>E</b> (Seitenstreifen und Klappenrückseite) und <b>F</b> (Innenseite).</li>
+    <li>Passen die Kanten nicht, Falze nochmals exakt nachziehen (Faltlinien mitdrucken hilft).</li>
+  </ul>
+  <div class="note">Die Mass-Angaben beziehen sich auf ein A4-Blatt (210&nbsp;×&nbsp;297&nbsp;mm). Die Falzwinkel sind durch das Blatt vorgegeben (35,26°, entlang der A4-Diagonale); wer den Bildern vertraut, kann einfach den gedruckten Faltlinien folgen.</div>`}
+
+const helpDlg=document.getElementById("helpDlg");
+document.getElementById("btnHelp").onclick=()=>{
+  const hb=document.getElementById("helpBody");if(!hb.innerHTML)hb.innerHTML=helpHtml();
+  hb.scrollTop=0;helpDlg.showModal()};
+document.getElementById("helpClose").onclick=()=>helpDlg.close();
 
 /* ================= PDF-Export ================= */
 const msg=document.getElementById("msg");
