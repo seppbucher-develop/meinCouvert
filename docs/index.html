@@ -25,6 +25,14 @@ header h1{margin:0;font-size:1.15rem}
 #helpDlg li{margin:0 0 10px}
 #helpDlg .note{background:#fff7d6;border-left:4px solid #e0b000;padding:6px 10px;margin:8px 0;border-radius:4px}
 #helpDlg svg{width:100%;height:auto;background:#fff;border:1px solid #ccc;border-radius:6px;display:block;margin:8px 0}
+#aniBox{margin:8px 0}
+#aniBox canvas{width:100%;max-width:340px;height:auto;display:block;margin:0 auto;background:#fff;border:1px solid #ccc;border-radius:6px}
+#aniCap{min-height:3.6em;margin:8px 0;font-size:.95rem}
+#aniCtl{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+#aniCtl button{padding:8px 14px;border:0;border-radius:8px;background:#234;color:#fff;font:inherit;cursor:pointer}
+#aniCtl button:disabled{opacity:.35}
+#aniLg{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:center;font-size:.8rem;margin-top:6px}
+#aniLg i{display:inline-block;width:12px;height:12px;border:1px solid #345;vertical-align:middle;margin-right:4px}
 #helpDlg .lg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.82rem;margin:4px 0 8px}
 #helpDlg .lg i{display:inline-block;width:22px;height:0;border-top:3px solid;vertical-align:middle;margin-right:4px}
 main{padding:12px;max-width:900px;margin:0 auto}
@@ -330,6 +338,12 @@ function helpHtml(){
   <p>Ansicht auf <b>Seite&nbsp;1</b> (Bildseite), Blatt im Hochformat, obere Kante oben:</p>
   ${foldSvg()}
   <div class="lg"><span><i style="border-color:#2a62c9;border-top-style:dashed"></i>Falz 1–3 (Ecken nach hinten)</span><span><i style="border-color:#c0392b;border-top-style:dotted"></i>Falz 4 (Mittelfalz)</span><span><i style="border-color:#d02b2b;border-top-style:dashed"></i>Falz 5 (Spitze)</span><span><i style="border-color:#d98a00;border-top-style:dashed"></i>Falz 6 (Klappe)</span><span><i style="border-color:#000"></i>Schlitz</span></div>
+  <h3>Animation der Faltschritte</h3>
+  <div id="aniBox"><canvas id="aniCv" width="630" height="891"></canvas>
+    <div id="aniCap"></div>
+    <div id="aniCtl"><button id="aniPrev">◀ Zurück</button><button id="aniPlay">▶ Abspielen</button><button id="aniNext">Weiter ▶</button><button id="aniRst">↺</button></div>
+    <div id="aniLg"><span><i style="background:#9fdcb0"></i>A</span><span><i style="background:#c7ecd2"></i>C/B</span><span><i style="background:#ffd699"></i>Klappe</span><span><i style="background:#ff9e9e"></i>Spitze D</span><span><i style="background:#aec6ef"></i>Streifen E</span><span><i style="background:#dcdcdc"></i>Blatt-Rückseite</span></div>
+  </div>
   <div class="note"><b>Alle Falze sind «Bergfalten»:</b> Das Papier wird vom Betrachter weg nach <b>hinten</b> gefaltet, die bedruckte Seite&nbsp;1 bleibt vorne. Jeden Falz zuerst scharf anfalzen (Fingernagel/Lineal), dann erst weiterfalten.</div>
 
   <h3>3. Vorbereitung: Schlitz schneiden</h3>
@@ -357,9 +371,92 @@ function helpHtml(){
   </ul>
   <div class="note">Die Mass-Angaben beziehen sich auf ein A4-Blatt (210&nbsp;×&nbsp;297&nbsp;mm). Die Falzwinkel sind durch das Blatt vorgegeben (35,26°, entlang der A4-Diagonale); wer den Bildern vertraut, kann einfach den gedruckten Faltlinien folgen.</div>`}
 
+
+/* ================= Animation der Faltschritte ================= */
+function initAni(){
+  const cv=document.getElementById("aniCv"),g=cv.getContext("2d"),SC=cv.width/W;
+  const c1=(()=>{const p=fromFlat(-a-60,0),q=fromFlat(a+60,0);return [p,q]})();
+  const STEPS=[
+    {line:[P_e2_top,LLp],ref:[W,0],txt:"Falz 1: Rechte obere Ecke nach hinten falten."},
+    {line:[LLp,P_e3_bot],ref:[W,H],txt:"Falz 2: Rechte untere Ecke nach hinten falten. Rechts entsteht eine Spitze."},
+    {line:[RRp,P_e4_bot],ref:[0,H],txt:"Falz 3: Linke untere Ecke nach hinten falten. Links entsteht eine Spitze."},
+    {line:c1,ref:fromFlat(-30,b*.6),txt:"Falz 4 (Mittelfalz): Die untere Hälfte nach hinten klappen. Es entsteht eine Tasche, oben offen."},
+    {line:[D_t,D_l],ref:[0,0],txt:"Falz 5: Die Spitze der Klappe (links oben) nach hinten umschlagen."},
+    {line:[RRp,P_e1_top],ref:[0,0],txt:"Falz 6: Die Klappe nach hinten über die Öffnung falten und die Spitze durch den Schlitz stecken."},
+    {turn:true,line:[[W/2,0],[W/2,H]],ref:[W,0],txt:"Couvert umdrehen: Hinten siehst du die geschlossene Klappe."}
+  ];
+  const START="Ausgangslage: Seite 1 liegt oben, obere Kante oben. Der Schlitz ist schon geschnitten. Alle Falze gehen nach hinten.";
+  const END="Fertig!";
+  const COL={A:"#9fdcb0",C:"#c7ecd2",B:"#ffd699",D:"#ff9e9e",E:"#aec6ef"},BACK="#dcdcdc";
+  const initial=[[A_poly,"A"],[Chalf,"C"],[B1_poly,"B"],[D_poly,"D"],[E1,"E"],[E2,"E"],[E3,"E"],[E5,"E"]]
+    .map(([poly,c])=>({poly:poly.map(p=>[p[0],p[1]]),col:COL[c],back:false,z:0}));
+  const area=poly=>{let s=0;poly.forEach((p,i)=>{const q=poly[(i+1)%poly.length];s+=p[0]*q[1]-q[0]*p[1]});return Math.abs(s)/2};
+  const mk=st=>{const [p,q]=st.line;let dx=q[0]-p[0],dy=q[1]-p[1];const l=Math.hypot(dx,dy);dx/=l;dy/=l;
+    let n=[-dy,dx];if((st.ref[0]-p[0])*n[0]+(st.ref[1]-p[1])*n[1]<0)n=[dy,-dx];
+    return {p,n,dist:pt=>(pt[0]-p[0])*n[0]+(pt[1]-p[1])*n[1]}};
+  const split=(pcs,st,L)=>{if(st.turn)return pcs.map(x=>Object.assign({},x,{mov:true}));
+    const out=[];for(const x of pcs){
+      for(const [sg,mov] of [[1,true],[-1,false]]){const pl=clipHalf(x.poly,pt=>sg*L.dist(pt)+1e-9);
+        if(pl.length>=3&&area(pl)>.05)out.push(Object.assign({},x,{poly:pl,mov}))}}
+    return out};
+  const commit=(sp,st,L)=>{
+    const mov=sp.filter(x=>x.mov),stat=sp.filter(x=>!x.mov);
+    if(st.turn)return sp.map(x=>({poly:x.poly.map(p=>[2*L.p[0]-p[0],p[1]]),col:x.col,back:!x.back,z:-x.z}));
+    const minS=stat.length?Math.min(...stat.map(x=>x.z)):0,minM=Math.min(...mov.map(x=>x.z));
+    return stat.map(x=>({poly:x.poly,col:x.col,back:x.back,z:x.z})).concat(mov.map(x=>({
+      poly:x.poly.map(p=>{const d=L.dist(p);return [p[0]-2*d*L.n[0],p[1]-2*d*L.n[1]]}),col:x.col,back:!x.back,z:minS-1-(x.z-minM)})))};
+  const states=[initial],splits=[],Ls=STEPS.map(mk);
+  STEPS.forEach((st,i)=>{const sp=split(states[i],st,Ls[i]);splits.push(sp);states.push(commit(sp,st,Ls[i]))});
+  function draw(k,t){
+    g.clearRect(0,0,cv.width,cv.height);g.fillStyle="#fff";g.fillRect(0,0,cv.width,cv.height);
+    g.strokeStyle="#e3e3e3";g.lineWidth=1;g.strokeRect(.5,.5,cv.width-1,cv.height-1);
+    let list;const ph=t*Math.PI,cp=Math.cos(ph);
+    if(k>=STEPS.length){list=states[k].map(x=>({poly:x.poly,col:x.col,back:x.back,z:x.z}))}
+    else{const st=STEPS[k],L=Ls[k];
+      if(t<=0&&false)list=[];
+      const sp=t>0?splits[k]:states[k].map(x=>Object.assign({},x,{mov:false}));
+      list=sp.map(x=>{if(!x.mov||t<=0)return x;
+        return {poly:x.poly.map(p=>{const d=L.dist(p);return [p[0]-d*L.n[0]+d*cp*L.n[0],p[1]-d*L.n[1]+d*cp*L.n[1]]}),col:x.col,back:ph>Math.PI/2?!x.back:x.back,z:x.z,mov:true}});
+      if(st.turn){list.sort((u,v)=>u.z-v.z);if(ph>Math.PI/2)list.reverse()}
+      else{const m=list.filter(x=>x.mov),s=list.filter(x=>!x.mov);m.sort((u,v)=>u.z-v.z);s.sort((u,v)=>u.z-v.z);list=m.concat(s)}
+      if(st.turn)list=list.map(x=>x);}
+    if(!(k<STEPS.length&&STEPS[k].turn))list.sort((u,v)=>(u.mov?-1e9:0)+u.z-((v.mov?-1e9:0)+v.z));
+    for(const x of list){g.beginPath();x.poly.forEach((p,i)=>i?g.lineTo(p[0]*SC,p[1]*SC):g.moveTo(p[0]*SC,p[1]*SC));g.closePath();
+      g.globalAlpha=.93;g.fillStyle=x.back?BACK:x.col;g.fill();g.globalAlpha=1;g.strokeStyle="#456";g.lineWidth=1.2;g.stroke()}
+    if(k<STEPS.length&&t<1){const [p,q]=STEPS[k].line,dx=q[0]-p[0],dy=q[1]-p[1],l=Math.hypot(dx,dy),e=400;
+      g.setLineDash([10,7]);g.strokeStyle="#d02b2b";g.lineWidth=2.5;g.beginPath();
+      g.moveTo((p[0]-dx/l*e)*SC,(p[1]-dy/l*e)*SC);g.lineTo((q[0]+dx/l*e)*SC,(q[1]+dy/l*e)*SC);g.stroke();g.setLineDash([])}
+  }
+  const cap=document.getElementById("aniCap"),bP=document.getElementById("aniPrev"),bN=document.getElementById("aniNext"),bPl=document.getElementById("aniPlay"),bR=document.getElementById("aniRst");
+  let k=0,t=0,raf=0,playing=false,timer=0;
+  const N=STEPS.length;
+  const ui=()=>{cap.innerHTML=(k<N?`<b>Schritt ${k+1} von ${N}</b> – `+STEPS[k].txt:`<b>${END}</b> Das Couvert ist gefaltet.`);
+    if(k===0&&t===0)cap.innerHTML=`<b>Start</b> – ${START}`;
+    bP.disabled=k===0&&t===0;bN.disabled=k>=N;bPl.textContent=playing?"⏸ Pause":(k>=N?"▶ Nochmal":"▶ Abspielen")};
+  const ease=u=>u<.5?2*u*u:1-Math.pow(-2*u+2,2)/2;
+  function run(from,to,dur,done){cancelAnimationFrame(raf);const t0=performance.now();
+    const f=now=>{const u=Math.min(1,(now-t0)/dur);t=from+(to-from)*ease(u);draw(k,t);
+      if(u<1)raf=requestAnimationFrame(f);else{t=to;done&&done()}};raf=requestAnimationFrame(f)}
+  function next(cb){if(k>=N){cb&&cb();return}
+    // Beschriftung des laufenden Schritts anzeigen
+    cap.innerHTML=`<b>Schritt ${k+1} von ${N}</b> – `+STEPS[k].txt;
+    run(0,1,1700,()=>{k++;t=0;draw(k,0);ui();cb&&cb()})}
+  function prev(){stop();if(t>0){t=0;draw(k,0);ui();return}
+    if(k===0)return;k--;t=1;draw(k,1);cap.innerHTML=`<b>Schritt ${k+1} von ${N}</b> – `+STEPS[k].txt;
+    run(1,0,900,()=>{t=0;draw(k,0);ui()})}
+  function stop(){playing=false;clearTimeout(timer);cancelAnimationFrame(raf);ui()}
+  function play(){if(playing){stop();if(t>0&&t<1){t=0;draw(k,0);ui()}return}
+    if(k>=N){k=0;t=0;draw(0,0)}
+    playing=true;ui();const step=()=>{if(!playing)return;if(k>=N){playing=false;ui();return}
+      next(()=>{if(!playing)return;timer=setTimeout(step,800)})};step()}
+  bN.onclick=()=>{if(playing)stop();if(t>0&&t<1){t=0;draw(k,0)}next()};bP.onclick=prev;bPl.onclick=play;
+  bR.onclick=()=>{stop();k=0;t=0;draw(0,0);ui()};
+  draw(0,0);ui();
+}
+
 const helpDlg=document.getElementById("helpDlg");
 document.getElementById("btnHelp").onclick=()=>{
-  const hb=document.getElementById("helpBody");if(!hb.innerHTML)hb.innerHTML=helpHtml();
+  const hb=document.getElementById("helpBody");if(!hb.innerHTML){hb.innerHTML=helpHtml();initAni()}
   hb.scrollTop=0;helpDlg.showModal()};
 document.getElementById("helpClose").onclick=()=>helpDlg.close();
 
