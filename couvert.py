@@ -19,7 +19,7 @@ FALTMODELL (aus Anleitung + Fotos des gefalteten Couverts)
   Teil des Bildes, der im gefalteten Zustand dort liegt (ohne Versatz).
 
 Bilder: images/A.png ... F.png (jpg geht auch), sonst Dummybild.
-Aufruf: python3 couvert.py [--dpi 150] [--debug] [--no-creases]
+Aufruf: python3 couvert.py [--dpi 150] [--debug] [--no-creases] [--blank]
 """
 import os, sys, math
 import numpy as np
@@ -103,7 +103,7 @@ V3 = M([[-1, 0, a], [0, 1, b], [0, 0, 1]])        # Rückansicht flach: (a-x, b+
 
 PIECES = {   # name: (Ebene, Seite, Polygon im Blattsystem der jeweiligen Seite, Matrix flat->Ansicht)
     "A":  ("A", "f", A_poly, V1),
-    "C":  ("C", "f", C_poly, V2),
+    "C":  ("B", "f", C_poly, V2),   # C zeigt das B-Bild (wie B1/B2)
     "B2": ("B", "f", Chalf, V2, C_poly),      # untere Hälfte minus C
     "B1": ("B", "f", B1_poly, V2flap),
     "D":  ("D", "f", D_poly, compose(refl_y(yD), V3)),
@@ -142,6 +142,9 @@ def font(sz):
     f = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
     return ImageFont.truetype(f, sz) if os.path.exists(f) else ImageFont.load_default()
 
+SLIT_R = 1.0           # Radius der Schlitz-Kreise in mm
+FIT = {"E": "width"}   # "width": Bild füllt die Breite, oben/unten weiss; sonst: Fläche füllen
+
 def layer_image(letter, s):
     u0, v0, u1, v1 = CANVAS[letter]
     w, h = max(8, round((u1 - u0) * s)), max(8, round((v1 - v0) * s))
@@ -149,7 +152,16 @@ def layer_image(letter, s):
         p = os.path.join(IMG_DIR, letter + ext)
         if os.path.exists(p):
             from PIL import ImageOps
-            return np.asarray(ImageOps.fit(Image.open(p).convert("RGB"), (w, h)))
+            src = Image.open(p).convert("RGB")
+            if FIT.get(letter) == "width":
+                nh = round(src.height * w / src.width)
+                src = src.resize((w, nh), Image.LANCZOS)
+                out = Image.new("RGB", (w, h), "white")
+                out.paste(src, (0, (h - nh) // 2))
+                return np.asarray(out)
+            return np.asarray(ImageOps.fit(src, (w, h)))
+    if "--blank" in sys.argv:
+        return np.full((h, w, 3), 255, np.uint8)
     im = Image.new("RGB", (w, h), DUMMY_COL[letter]); d = ImageDraw.Draw(im)
     st = 10 * s                      # Gitter alle 10 mm
     k = 0
@@ -227,6 +239,12 @@ def main():
             d = ImageDraw.Draw(pg)
             for p, q in creases(back):
                 d.line([(p[0] * s, p[1] * s), (q[0] * s, q[1] * s)], fill=(90, 90, 90), width=1)
+    # Einsteckschlitz fuer die Klappenspitze D: Kreise an beiden Enden der geraden
+    # Kante des C-Trapezes (Kante zu B2); Schnitt zwischen den Kreisen.
+    d = ImageDraw.Draw(pf)
+    for ex, ey in (C_poly[4], C_poly[0]):
+        for r, wd, col in ((SLIT_R + 0.2, 0.55, (255, 255, 255)), (SLIT_R, 0.18, (0, 0, 0))):
+            d.ellipse([(ex - r) * s, (ey - r) * s, (ex + r) * s, (ey + r) * s], outline=col, width=max(1, round(wd * s)))
     if "--debug" in sys.argv:
         d = ImageDraw.Draw(pf)
         for n, v in front:

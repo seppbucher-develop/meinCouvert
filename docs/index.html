@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Couvert-Generator</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:system-ui,sans-serif;margin:0;background:#f2f2f2;color:#222}
+header{background:#234;color:#fff;padding:12px 16px}
+header h1{margin:0;font-size:1.15rem}
+main{padding:12px;max-width:900px;margin:0 auto}
+.prev{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.prev figure{margin:0;flex:1 1 280px;max-width:380px;text-align:center;font-size:.85rem}
+.prev canvas{width:100%;height:auto;background:#fff;box-shadow:0 1px 6px #0004}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:14px 0}
+.card{background:#fff;border:0;border-radius:10px;padding:12px;text-align:left;box-shadow:0 1px 4px #0003;font:inherit;cursor:pointer}
+.card b{display:block;font-size:1rem}
+.card small{color:#555;display:block;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opts{display:flex;gap:16px;flex-wrap:wrap;margin:8px 0}
+button.primary{background:#1a6;color:#fff;border:0;border-radius:8px;padding:12px 18px;font-size:1rem;cursor:pointer}
+button.sec{background:#ddd;border:0;border-radius:8px;padding:10px 16px;font-size:1rem;cursor:pointer}
+dialog{border:0;border-radius:12px;padding:0;width:min(560px,96vw);max-height:92vh}
+dialog::backdrop{background:#0006}
+.dh{padding:12px 16px;background:#234;color:#fff;font-weight:600}
+.db{padding:12px 16px;overflow:auto;max-height:70vh}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px}
+.tabs button{flex:1;padding:8px;border:1px solid #bbb;background:#f6f6f6;border-radius:6px;font:inherit;cursor:pointer}
+.tabs button.on{background:#234;color:#fff;border-color:#234}
+.row{margin:10px 0;display:flex;flex-direction:column;gap:4px}
+.row label{font-size:.85rem;color:#444}
+.row input[type=text],.row textarea,.row select,.row input[type=number]{font:inherit;padding:8px;border:1px solid #bbb;border-radius:6px;width:100%}
+.row input[type=range]{width:100%}
+.df{padding:12px 16px;display:flex;gap:8px;justify-content:flex-end;border-top:1px solid #ddd}
+#msg{font-size:.9rem;color:#555;margin-top:8px}
+</style>
+</head>
+<body>
+<header><h1>Couvert-Generator – A4 → Briefumschlag</h1></header>
+<main>
+<div class="prev">
+  <figure><canvas id="pv0"></canvas><figcaption>Seite 1 – Vorderseite</figcaption></figure>
+  <figure><canvas id="pv1"></canvas><figcaption>Seite 2 – Rückseite</figcaption></figure>
+</div>
+<div class="cards" id="cards"></div>
+<div class="opts">
+  <label><input type="checkbox" id="oSlit" checked> Schlitz-Kreise für Klappenspitze D</label>
+  <label><input type="checkbox" id="oCrease"> Faltlinien einzeichnen</label>
+</div>
+<button class="primary" id="btnPdf">PDF erstellen</button>
+<div id="msg">Drucken: 100&nbsp;%, randlos; Duplex: an der <b>langen Kante</b> wenden. Alles läuft lokal im Browser – Fotos werden nicht hochgeladen.</div>
+</main>
+
+<dialog id="dlg">
+  <div class="dh" id="dlgTitle"></div>
+  <div class="db" id="dlgBody"></div>
+  <div class="df"><button class="sec" id="dlgCancel">Abbrechen</button><button class="primary" id="dlgOk">Übernehmen</button></div>
+</dialog>
+
+<script src="lib/jspdf.umd.min.js"></script>
+<script src="lib/pdf.min.js"></script>
+<script>
+"use strict";
+/* ================= Geometrie (Port von couvert.py) ================= */
+const W=210,H=297,TH=Math.atan2(W,H),cs=Math.cos(TH),sn=Math.sin(TH);
+const O=[W/2,H/2],a=(W/2)/(2*cs),b=a*Math.SQRT2;
+const RV=[cs,-sn],DV=[sn,cs];
+const dot=(p,q)=>p[0]*q[0]+p[1]*q[1];
+const toFlat=p=>{const d=[p[0]-O[0],p[1]-O[1]];return [dot(d,RV),dot(d,DV)]};
+const fromFlat=(x,y)=>[O[0]+x*RV[0]+y*DV[0],O[1]+x*RV[1]+y*DV[1]];
+const mm3=(A,B)=>A.map((r,i)=>[0,1,2].map(j=>r[0]*B[0][j]+r[1]*B[1][j]+r[2]*B[2][j]));
+const compose=(...ms)=>ms.reduce((o,m)=>mm3(m,o),[[1,0,0],[0,1,0],[0,0,1]]);
+const apply=(M,p)=>[M[0][0]*p[0]+M[0][1]*p[1]+M[0][2],M[1][0]*p[0]+M[1][1]*p[1]+M[1][2]];
+const inv3=M=>{const d=M[0][0]*M[1][1]-M[0][1]*M[1][0];
+  const i00=M[1][1]/d,i01=-M[0][1]/d,i10=-M[1][0]/d,i11=M[0][0]/d;
+  return [[i00,i01,-(i00*M[0][2]+i01*M[1][2])],[i10,i11,-(i10*M[0][2]+i11*M[1][2])],[0,0,1]]};
+const F2S=[[RV[0],RV[1],-dot(O,RV)],[DV[0],DV[1],-dot(O,DV)],[0,0,1]];
+const corner=(i,j)=>fromFlat(i,j);
+const TTp=corner(a,-b),RRp=corner(-a,-b),BBp=corner(-a,b),LLp=corner(a,b);
+const Q=W/4,tan=Math.tan(TH);
+const P_e2_top=[W*.375,0],P_e4_bot=[W*.625,H],P_e3_bot=[Q,H],P_e1_top=[W-Q,0];
+const M_RB=[(RRp[0]+BBp[0])/2,(RRp[1]+BBp[1])/2];
+const D_t=[Q,0],D_l=[0,Q*tan],yD=toFlat(D_t)[1];
+function clipHalf(poly,fn){const out=[];poly.forEach((p,i)=>{const q=poly[(i+1)%poly.length],fp=fn(p),fq=fn(q);
+  if(fp>=0)out.push(p);if((fp>=0)!==(fq>=0)){const t=fp/(fp-fq);out.push([p[0]+t*(q[0]-p[0]),p[1]+t*(q[1]-p[1])])}});return out}
+const R0=[TTp,RRp,BBp,LLp];
+const A_poly=clipHalf(R0,p=>-toFlat(p)[1]),Chalf=clipHalf(R0,p=>toFlat(p)[1]);
+const B1_poly=[[Q,0],P_e2_top,TTp,RRp,D_l];
+const D_poly=[[0,0],D_t,D_l];
+const uv2sheet=(u,v)=>fromFlat(a-u,b-v);
+const C_UV=B1_poly.map(p=>{const f=toFlat(p);return [a-f[0],-b-f[1]]});
+const C_poly=C_UV.map(p=>uv2sheet(p[0],p[1]));
+const yC1=H/2+(W/2)*tan;
+const E1=[P_e2_top,[W,0],[W,LLp[1]],TTp],E2=[LLp,BBp,P_e4_bot,[W,H]];
+const E3=[RRp,M_RB,[0,yC1]],E5=[[0,yC1],M_RB,BBp,P_e4_bot,[0,H]];
+const refx=x0=>[[-1,0,2*x0],[0,1,0],[0,0,1]],refy=y0=>[[1,0,0],[0,-1,2*y0],[0,0,1]];
+const V1=[[1,0,a],[0,1,b],[0,0,1]],V2=[[-1,0,a],[0,-1,b],[0,0,1]],V2f=[[-1,0,a],[0,-1,-b],[0,0,1]],V3=[[-1,0,a],[0,1,b],[0,0,1]];
+const mirror=poly=>poly.map(p=>[W-p[0],p[1]]);
+const PIECES=[
+ {n:"A",layer:"A",side:"f",poly:A_poly,mf:V1},
+ {n:"C",layer:"B",side:"f",poly:C_poly,mf:V2},
+ {n:"B2",layer:"B",side:"f",poly:Chalf,hole:C_poly,mf:V2},
+ {n:"B1",layer:"B",side:"f",poly:B1_poly,mf:V2f},
+ {n:"D",layer:"D",side:"f",poly:D_poly,mf:compose(refy(yD),V3)},
+ {n:"E1",layer:"E",side:"f",poly:E1,mf:compose(refx(a),V3)},
+ {n:"E2",layer:"E",side:"f",poly:E2,mf:compose(refy(b),V3)},
+ {n:"E3",layer:"E",side:"f",poly:E3,mf:compose(refx(-a),V3)},
+ {n:"E5",layer:"E",side:"f",poly:E5,mf:compose(refx(-a),V3)},
+ {n:"E4",layer:"E",side:"b",poly:mirror(B1_poly),mf:V3},
+ {n:"F",layer:"F",side:"b",poly:mirror(R0),mf:V3},
+];
+function uvPoly(p){const M=mm3(p.mf,F2S);return (p.side==="b"?mirror(p.poly):p.poly).map(q=>apply(M,q))}
+function bbox(polys){const pts=polys.flat();return [Math.min(...pts.map(p=>p[0])),Math.min(...pts.map(p=>p[1])),Math.max(...pts.map(p=>p[0])),Math.max(...pts.map(p=>p[1]))]}
+const byName=n=>PIECES.find(p=>p.n===n);
+const BOX={A:[0,0,2*a,b],B:[0,0,2*a,b],F:[0,0,2*a,2*b],
+  D:bbox([uvPoly(byName("D"))]),E:bbox(["E1","E2","E3","E5","E4"].map(n=>uvPoly(byName(n))))};
+const SLIT_R=1.0;
+const CREASES=[[P_e1_top,RRp],[P_e2_top,LLp],[RRp,P_e4_bot],[LLp,P_e3_bot],[fromFlat(-a-60,0),fromFlat(a+60,0)],[D_t,D_l]];
+
+/* ================= Zustand ================= */
+const THEMES={
+  weihnachten:{name:"Weihnachten",emojis:"🎄⭐🔔🎁❄️🍬🎅⛄"},
+  geburtstag:{name:"Geburtstag",emojis:"🎈🎁🎂🎉🎊⭐🥳🎩"},
+  ostern:{name:"Ostern",emojis:"🐣🐰🥚🌷🐥🌼🧺"},
+  neu:{name:"Neues Thema …",emojis:""}
+};
+const NAMES={A:"A – Außenseite 1",B:"B – Klappe & Seite 2 (B1/B2/C)",E:"E – Seitenstreifen innen",F:"F – Innenseite"};
+const defaults=()=>({type:"none",fit:"fill",zoom:1,panX:0,panY:0,page:1,theme:"weihnachten",custom:"",size:16,bg:"#ffffff",
+  text:"",color:"#000000",tbg:"#ffffff",bold:true,auto:true,fontmm:20,imgName:""});
+let layers={A:defaults(),B:defaults(),E:Object.assign(defaults(),{type:"theme"}),F:Object.assign(defaults(),{type:"text",text:"Frohe\nWeihnachten"})};
+const media={}; // Bild-/PDF-Quellen je Ebene (nicht gespeichert)
+try{const s=JSON.parse(localStorage.getItem("couvert-v1")||"null");
+  if(s){for(const k of "ABEF"){if(s[k])layers[k]=Object.assign(defaults(),s[k]);if(["photo","pdf"].includes(layers[k].type))layers[k].type="none"}}}catch(e){}
+const save=()=>{try{localStorage.setItem("couvert-v1",JSON.stringify(layers))}catch(e){}};
+
+/* ================= Ebenen zeichnen ================= */
+function seeded(seed){let s=seed;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
+function layerCanvas(key,ls){
+  const box=BOX[key],cw=box[2]-box[0],ch=box[3]-box[1];
+  const cv=document.createElement("canvas");cv.width=Math.ceil(cw*ls);cv.height=Math.ceil(ch*ls);
+  const g=cv.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,cv.width,cv.height);
+  const L=layers[key]||{type:"none"};const w=cv.width,h=cv.height;
+  g.imageSmoothingQuality="high";
+  if(L.type==="photo"||L.type==="pdf"){
+    const im=media[key];
+    if(im){const iw=im.width||im.naturalWidth,ih=im.height||im.naturalHeight;
+      const sc=(L.fit==="width"?w/iw:Math.max(w/iw,h/ih))*L.zoom;
+      const dx=(w-iw*sc)/2+L.panX*w/2,dy=(h-ih*sc)/2+L.panY*h/2;
+      g.drawImage(im,dx,dy,iw*sc,ih*sc)}
+  }else if(L.type==="theme"){
+    g.fillStyle=L.bg;g.fillRect(0,0,w,h);
+    const em=L.theme==="neu"?L.custom:THEMES[L.theme].emojis;
+    const list=("Segmenter"in Intl)?[...new Intl.Segmenter(undefined,{granularity:"grapheme"}).segment(em)].map(x=>x.segment).filter(x=>x.trim()):Array.from(em).filter(x=>x.trim());
+    if(list.length){const sizePx=L.size*ls,step=sizePx*1.5,rnd=seeded(11);
+      g.textAlign="center";g.textBaseline="middle";g.font=`${sizePx}px "Apple Color Emoji","Noto Color Emoji","Segoe UI Emoji",sans-serif`;
+      let n=0,row=0;for(let y=step*.6;y<h;y+=step,row++){for(let x=step*.6+(row%2)*step/2;x<w;x+=step){
+        g.save();g.translate(x+(rnd()-.5)*step*.15,y+(rnd()-.5)*step*.15);g.rotate((rnd()-.5)*.5);g.fillText(list[n++%list.length],0,0);g.restore()}}}
+  }else if(L.type==="text"){
+    g.fillStyle=L.tbg;g.fillRect(0,0,w,h);
+    const lines=(L.text||"").split("\n");if(lines.some(l=>l.trim())){
+      const wt=L.bold?"bold ":"";const fam="system-ui,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+      const fit=px=>{g.font=`${wt}${px}px ${fam}`;return Math.max(...lines.map(l=>g.measureText(l).width))<=w*.9&&lines.length*px*1.2<=h*.9};
+      let px;if(L.auto){let lo=4,hi=h;while(hi-lo>1){const mid=(lo+hi)>>1;fit(mid)?lo=mid:hi=mid}px=lo}else px=L.fontmm*ls;
+      g.font=`${wt}${px}px ${fam}`;g.fillStyle=L.color;g.textAlign="center";g.textBaseline="middle";
+      const th=lines.length*px*1.2;lines.forEach((l,i)=>g.fillText(l,w/2,(h-th)/2+px*1.2*(i+.5)))}
+  }
+  return {canvas:cv,ls,box};
+}
+function renderPage(side,ppm,lcs,opt){
+  const cv=document.createElement("canvas");cv.width=Math.round(W*ppm);cv.height=Math.round(H*ppm);
+  const g=cv.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,cv.width,cv.height);g.imageSmoothingQuality="high";
+  for(const p of PIECES){if(p.side!==side)continue;const L=lcs[p.layer];if(!L)continue;
+    const M3=mm3(p.mf,F2S),iv=inv3(M3);
+    let T=mm3(iv,[[1/L.ls,0,L.box[0]],[0,1/L.ls,L.box[1]],[0,0,1]]);
+    if(side==="b")T=mm3([[-1,0,W],[0,1,0],[0,0,1]],T);
+    T=mm3([[ppm,0,0],[0,ppm,0],[0,0,1]],T);
+    g.save();g.beginPath();
+    for(const poly of [p.poly].concat(p.hole?[p.hole]:[])){poly.forEach((q,i)=>i?g.lineTo(q[0]*ppm,q[1]*ppm):g.moveTo(q[0]*ppm,q[1]*ppm));g.closePath()}
+    g.clip("evenodd");g.setTransform(T[0][0],T[1][0],T[0][1],T[1][1],T[0][2],T[1][2]);g.drawImage(L.canvas,0,0);g.restore()}
+  if(opt.crease){g.strokeStyle="#5a5a5a";g.lineWidth=Math.max(1,.15*ppm);
+    for(const [p,q] of CREASES){const m=side==="b"?(x=>W-x):(x=>x);g.beginPath();g.moveTo(m(p[0])*ppm,p[1]*ppm);g.lineTo(m(q[0])*ppm,q[1]*ppm);g.stroke()}}
+  if(opt.slit&&side==="f"){for(const e of [C_poly[4],C_poly[0]]){
+    for(const [r,lw,col] of [[SLIT_R+.2,.55,"#fff"],[SLIT_R,.18,"#000"]]){g.beginPath();g.arc(e[0]*ppm,e[1]*ppm,r*ppm,0,7);g.strokeStyle=col;g.lineWidth=Math.max(1,lw*ppm);g.stroke()}}}
+  return cv;
+}
+const opts=()=>({slit:oSlit.checked,crease:oCrease.checked});
+function buildAll(ppm){const lcs={};for(const k of "ABDEF")lcs[k]=layerCanvas(k,ppm);return [renderPage("f",ppm,lcs,opts()),renderPage("b",ppm,lcs,opts())]}
+let pending=0;
+function preview(){cancelAnimationFrame(pending);pending=requestAnimationFrame(()=>{
+  const ppm=4,[f,bk]=buildAll(ppm);
+  for(const [id,src] of [["pv0",f],["pv1",bk]]){const c=document.getElementById(id);c.width=src.width;c.height=src.height;c.getContext("2d").drawImage(src,0,0)}
+  summarize()})}
+
+/* ================= Dialoge ================= */
+const cardsEl=document.getElementById("cards");
+function summary(k){const L=layers[k];
+  return {none:"leer (weiß)",photo:"Foto: "+(L.imgName||""),pdf:"PDF: "+(L.imgName||"")+" S."+L.page,
+    theme:"Thema: "+(L.theme==="neu"?(L.custom||"neu"):THEMES[L.theme].name),text:"Text: "+(L.text||"").replace(/\n/g," ")}[L.type]}
+function summarize(){cardsEl.innerHTML="";for(const k of "ABEF"){const c=document.createElement("button");c.className="card";
+  c.innerHTML=`<b>${NAMES[k]}</b><small></small>`;c.querySelector("small").textContent=summary(k);c.onclick=()=>openDlg(k);cardsEl.appendChild(c)}}
+const dlg=document.getElementById("dlg");let cur=null,snap=null,snapMedia=null;
+function openDlg(k){cur=k;snap=JSON.parse(JSON.stringify(layers[k]));snapMedia=media[k];
+  document.getElementById("dlgTitle").textContent=NAMES[k];renderDlg();dlg.showModal()}
+document.getElementById("dlgOk").onclick=()=>{save();dlg.close();preview()};
+document.getElementById("dlgCancel").onclick=()=>{layers[cur]=snap;media[cur]=snapMedia;dlg.close();preview()};
+dlg.addEventListener("cancel",e=>{layers[cur]=snap;media[cur]=snapMedia;preview()});
+function renderDlg(){
+  const L=layers[cur],body=document.getElementById("dlgBody");
+  const tabs=[["photo","Foto"],["pdf","PDF"],["theme","Thema"],["text","Text"],["none","Leer"]];
+  body.innerHTML=`<div class="tabs">${tabs.map(t=>`<button data-t="${t[0]}" class="${L.type===t[0]?"on":""}">${t[1]}</button>`).join("")}</div><div id="pane"></div>`;
+  body.querySelectorAll(".tabs button").forEach(bt=>bt.onclick=()=>{L.type=bt.dataset.t;renderDlg();preview()});
+  const pane=body.querySelector("#pane");
+  const row=(label,html)=>`<div class="row"><label>${label}</label>${html}</div>`;
+  const fitCtl=()=>row("Einpassen",`<select data-k="fit"><option value="fill">Fläche füllen</option><option value="width">Breite füllen (oben/unten weiß)</option></select>`)+
+    row("Zoom",`<input type="range" min="1" max="3" step="0.05" data-k="zoom">`)+row("Verschieben ←→",`<input type="range" min="-1" max="1" step="0.02" data-k="panX">`)+row("Verschieben ↑↓",`<input type="range" min="-1" max="1" step="0.02" data-k="panY">`);
+  if(L.type==="photo")pane.innerHTML=row("Foto wählen",`<input type="file" accept="image/*" id="fImg">`)+fitCtl();
+  else if(L.type==="pdf")pane.innerHTML=row("PDF wählen",`<input type="file" accept="application/pdf" id="fPdf">`)+row("Seite",`<input type="number" min="1" data-k="page">`)+fitCtl();
+  else if(L.type==="theme")pane.innerHTML=row("Thema",`<select data-k="theme">${Object.entries(THEMES).map(([k,v])=>`<option value="${k}">${v.name}</option>`).join("")}</select>`)+
+    (L.theme==="neu"?row("Eigene Symbole (Emojis, z. B. 🎃👻🦇)",`<input type="text" data-k="custom">`):"")+
+    row("Symbolgröße (mm)",`<input type="range" min="8" max="40" step="1" data-k="size">`)+row("Hintergrund",`<input type="color" data-k="bg">`);
+  else if(L.type==="text")pane.innerHTML=row("Text (Zeilenumbruch mit Enter)",`<textarea rows="5" data-k="text"></textarea>`)+row("Schriftfarbe",`<input type="color" data-k="color">`)+row("Hintergrund",`<input type="color" data-k="tbg">`)+
+    row("",`<label><input type="checkbox" data-k="bold"> Fett</label>`)+row("",`<label><input type="checkbox" data-k="auto"> Größe automatisch</label>`)+(L.auto?"":row("Schriftgröße (mm)",`<input type="range" min="5" max="60" step="1" data-k="fontmm">`));
+  else pane.innerHTML=`<p>Diese Ebene bleibt weiß.</p>`;
+  pane.querySelectorAll("[data-k]").forEach(el=>{const k=el.dataset.k;
+    if(el.type==="checkbox")el.checked=!!L[k];else el.value=L[k];
+    const h=()=>{L[k]=el.type==="checkbox"?el.checked:(el.type==="range"||el.type==="number")?parseFloat(el.value):el.value;
+      if(["auto","theme"].includes(k))renderDlg();preview()};el.addEventListener("input",h);el.addEventListener("change",()=>{if(k==="theme"||k==="auto"){}})});
+  const fi=pane.querySelector("#fImg");if(fi)fi.onchange=async()=>{const f=fi.files[0];if(!f)return;
+    const url=URL.createObjectURL(f),im=new Image();im.onload=()=>{media[cur]=im;L.imgName=f.name;preview()};im.src=url};
+  const fp=pane.querySelector("#fPdf");if(fp){const load=async()=>{const f=fp.files[0]||fp._f;if(!f)return;fp._f=f;
+      const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;const n=Math.min(Math.max(1,Math.round(L.page)),pdf.numPages);
+      const pg=await pdf.getPage(n),vp0=pg.getViewport({scale:1}),sc=2400/Math.max(vp0.width,vp0.height),vp=pg.getViewport({scale:sc});
+      const c=document.createElement("canvas");c.width=vp.width;c.height=vp.height;const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);
+      await pg.render({canvasContext:g,viewport:vp}).promise;media[cur]=c;L.imgName=f.name;L.page=n;preview()};
+    fp.onchange=load;const pn=pane.querySelector('[data-k="page"]');if(pn)pn.addEventListener("change",load)}
+}
+document.getElementById("oSlit").onchange=document.getElementById("oCrease").onchange=preview;
+
+/* ================= PDF-Export ================= */
+const msg=document.getElementById("msg");
+document.getElementById("btnPdf").onclick=async()=>{
+  const bt=document.getElementById("btnPdf");bt.disabled=true;msg.textContent="PDF wird erstellt …";
+  await new Promise(r=>setTimeout(r,30));
+  try{const ppm=300/25.4,[f,bk]=buildAll(ppm);
+    const doc=new window.jspdf.jsPDF({unit:"mm",format:"a4",orientation:"portrait"});
+    doc.addImage(f.toDataURL("image/jpeg",.92),"JPEG",0,0,W,H,undefined,"FAST");doc.addPage();
+    doc.addImage(bk.toDataURL("image/jpeg",.92),"JPEG",0,0,W,H,undefined,"FAST");
+    doc.save("couvert.pdf");msg.textContent="Fertig: couvert.pdf. Drucken: 100 %, randlos, Duplex an der langen Kante."}
+  catch(e){msg.textContent="Fehler: "+e.message}
+  bt.disabled=false};
+pdfjsLib.GlobalWorkerOptions.workerSrc="lib/pdf.worker.min.js";
+summarize();preview();
+</script>
+</body>
+</html>
